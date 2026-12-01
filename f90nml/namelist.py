@@ -96,45 +96,50 @@ class Namelist(OrderedDict):
         # Initialize via OrderedDict
         super(Namelist, self).__init__(*s_args, **kwds)
 
-        # Construct the cogroups based on the internal key values
-        for nmlkey in self:
-            key = nmlkey._key
-            if key.startswith('_grp_'):
-                grp = key[5:].rsplit('_', 1)[0]
-                try:
-                    self._cogroups[grp].append(key)
-                except KeyError:
-                    self._cogroups[grp] = [key]
+        if self:
+            # Construct the cogroups based on the internal key values
+            for nmlkey in self:
+                key = nmlkey._key
+                if key.startswith('_grp_'):
+                    grp = key[5:].rsplit('_', 1)[0]
+                    try:
+                        self._cogroups[grp].append(key)
+                    except KeyError:
+                        self._cogroups[grp] = [key]
 
-        self.start_index = self.pop('_start_index', {})
+            self.start_index = self.pop('_start_index', {})
 
-        # _positional: set of lowercase names that use positional assignment
-        # in the namelist
-        self._positional = set(self.pop('_positional', ()))
+            # _positional: lowercase names using positional assignment
+            self._positional = set(self.pop('_positional', ()))
 
-        # NOTE: The `_positional_row` metadata key is intentionally left
-        # in the dict. I don't see a way around storing this separately,
-        # as otherwise the user won't have access to the data when
-        # the namelist mixes positional assignment of derived types
-        # along with separate field references (ugh!)
+            # NOTE: The `_positional_row` metadata key is intentionally left
+            # in the dict. I don't see a way around storing this separately,
+            # as otherwise the user won't have access to the data when
+            # the namelist mixes positional assignment of derived types
+            # along with separate field references (ugh!)
 
-        # _sliced_attrs: {var_name: {field, ...}}
-        # map of variable name to set of fields which started out as slices
-        # during parse time.
-        self._sliced_attrs = {
-            k: set(v) for k, v in self.pop('_sliced_attrs', {}).items()
-        }
+            # _sliced_attrs: {var_name: {field, ...}}
+            # map of variable name to set of fields which started out as slices
+            # during parse time.
+            self._sliced_attrs = {
+                k: set(v) for k, v in self.pop('_sliced_attrs', {}).items()
+            }
 
-        # Update the complex tuples as intrinsics
-        # TODO: We are effectively setting these twice.  Instead, fetch these
-        # from s_args rather than relying on Namelist to handle the content.
-        if '_complex' in self:
-            for key in self['_complex']:
-                if all(isinstance(v, list) for v in self[key]):
-                    self[key] = [complex(*v) for v in self[key]]
-                else:
-                    self[key] = complex(*self[key])
-            self.pop('_complex')
+            # Update the complex tuples as intrinsics
+            # TODO: We effectively set these twice. Fetch these from s_args
+            # rather than relying on Namelist to handle the content.
+            if '_complex' in self:
+                for key in self['_complex']:
+                    if all(isinstance(v, list) for v in self[key]):
+                        self[key] = [complex(*v) for v in self[key]]
+                    else:
+                        self[key] = complex(*self[key])
+                self.pop('_complex')
+        else:
+            # Empty containers have no serialized metadata to restore.
+            self.start_index = {}
+            self._positional = set()
+            self._sliced_attrs = {}
 
         # Formatting properties
         self._column_width = 72
@@ -152,11 +157,12 @@ class Namelist(OrderedDict):
         self._newline = False
 
         # Check for pre-set indentation
-        self.indent = self.pop('_indent', self.indent)
+        if self:
+            self.indent = self.pop('_indent', self.indent)
 
         # PyPy 2 is dumb and does not use __setitem__() inside __init__()
         # This loop will explicitly convert any internal dicts to Namelists.
-        if (platform.python_implementation() == 'PyPy' and
+        if (self and platform.python_implementation() == 'PyPy' and
                 platform.python_version_tuple()[0] == '2'):
             for key, value in self.items():
                 self[key] = value
