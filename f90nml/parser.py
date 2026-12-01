@@ -378,16 +378,15 @@ class Parser(object):
                         v_prior_values = g_vars[v_name]
                         v_values = merge_values(v_prior_values, v_values)
 
-                    g_vars[v_name] = v_values
-
                     # Only the assigned variable can need squeezing.
-                    v_values = g_vars[v_name]
                     if (
                         isinstance(v_values, list)
                         and len(v_values) == 1
                         and v_name.lower() not in g_vars.start_index
                     ):
-                        g_vars[v_name] = v_values[0]
+                        v_values = v_values[0]
+
+                    g_vars[v_name] = v_values
 
                     # Deselect variable
                     v_name = None
@@ -914,6 +913,14 @@ class Parser(object):
                        patch_skip=False):
         """Update tokens to the next available values."""
         next_token = next(self.tokens)
+
+        # Ordinary reads only need to skip padding and advance the tokens.
+        if not self.pfile:
+            skip = self.comment_tokens + whitespace
+            while next_token[0] in skip:
+                next_token = next(self.tokens)
+            self.token, self.prior_token = next_token, self.token
+            return
 
         patch_value = ''
         patch_tokens = ''
