@@ -452,7 +452,7 @@ class Parser(object):
     def _parse_variable(self, parent, patch_nml=None):
         """Parse a variable and return its name and values."""
         if not patch_nml:
-            patch_nml = Namelist()
+            patch_nml = {}
 
         v_name = self.prior_token
         v_values = []
