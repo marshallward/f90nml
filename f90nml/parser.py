@@ -380,14 +380,14 @@ class Parser(object):
 
                     g_vars[v_name] = v_values
 
-                    # Squeeze 1d list due to repeated variables
-                    for v_name, v_values in g_vars.items():
-                        if (
-                            isinstance(v_values, list)
-                            and len(v_values) == 1
-                            and v_name not in g_vars.start_index
-                        ):
-                            g_vars[v_name] = v_values[0]
+                    # Only the assigned variable can need squeezing.
+                    v_values = g_vars[v_name]
+                    if (
+                        isinstance(v_values, list)
+                        and len(v_values) == 1
+                        and v_name.lower() not in g_vars.start_index
+                    ):
+                        g_vars[v_name] = v_values[0]
 
                     # Deselect variable
                     v_name = None
@@ -681,21 +681,12 @@ class Parser(object):
                 if self.token in ('/', '&', '$', '='):
                     break
                 else:
-                    # NOTE: it is probably very inefficient to keep re-creating
-                    # iterators upon every element; this solution reflects the
-                    # absence of mature lookahead in the script.
-                    #
-                    # This is a temporary fix to address errors caused by
-                    # patches of different length from the original value, and
-                    # represents a direction to fully rewrite the parser using
-                    # `tee`.
-
-                    # NOTE: We may be able to assume that self.token is a value
-                    #       rather than prepending it to the iterator.
-                    self.tokens, pre_lookahead = itertools.tee(self.tokens)
-                    lookahead = itertools.chain([self.token], pre_lookahead)
-
                     if patch_values:
+                        # Look ahead only when matching input values to a
+                        # patch, whose length may differ from the input.
+                        self.tokens, pre_lookahead = itertools.tee(self.tokens)
+                        lookahead = itertools.chain([self.token], pre_lookahead)
+
                         # TODO: Patch indices that are not set in the namelist
                         if (p_idx < len(patch_values)
                                 and check_for_value(lookahead)
@@ -901,6 +892,10 @@ class Parser(object):
 
             self._update_tokens(write_token, override)
             v_str = '({0}, {1})'.format(v_re, v_im)
+
+        # Quoted strings need no numeric or logical conversion attempts.
+        if v_str[0] in ("'", '"'):
+            return pystr(v_str)
 
         recast_funcs = [int, pyfloat, pycomplex, pybool, pystr]
 
