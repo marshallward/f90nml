@@ -32,7 +32,7 @@ except ImportError:
 sys.path.insert(1, '../')
 import f90nml
 import f90nml.cli
-from f90nml.fpy import pybool
+from f90nml.fpy import pybool, pycomplex, pyfloat
 from f90nml.findex import FIndex
 
 
@@ -2018,6 +2018,31 @@ class Test(unittest.TestCase):
         self.assertIsNone(_get_array_stride([0, 2, 3]))
         # valid stride
         self.assertEqual(_get_array_stride([0, 2, 4]), 2)
+
+    def test_complex_signed_imag(self):
+        nml_str = (
+            '&complex_nml\n'
+            '    z_neg = (1.0, -2.0)\n'
+            '    z_pos = (1.0, +2.0)\n'
+            '    z_nospace = (-1.0,-2.0)\n'
+            '    z_exp = (1.0d0, -2.5d-3)\n'
+            '    z_no_e = (1.0-100, -2.0-100)\n'
+            '/\n'
+        )
+        nml = f90nml.reads(nml_str)
+        self.assertEqual(nml['complex_nml']['z_neg'], complex(1.0, -2.0))
+        self.assertEqual(nml['complex_nml']['z_pos'], complex(1.0, 2.0))
+        self.assertEqual(nml['complex_nml']['z_nospace'], complex(-1.0, -2.0))
+        self.assertEqual(nml['complex_nml']['z_exp'], complex(1.0, -2.5e-3))
+        self.assertEqual(nml['complex_nml']['z_no_e'],
+                         complex(1e-100, -2e-100))
+
+        self.assertEqual(pyfloat(' -2.0 '), -2.0)
+        self.assertEqual(pycomplex('( -1.0, -2.0 )'), complex(-1.0, -2.0))
+
+        out = StringIO()
+        nml.write(out)
+        self.assertEqual(f90nml.reads(out.getvalue()), nml)
 
 
 if __name__ == '__main__':
