@@ -379,7 +379,14 @@ class Parser(object):
                         v_prior_values = g_vars[v_name]
                         updated_in_place = v_values is v_prior_values
                         if not updated_in_place:
-                            v_values = merge_values(v_prior_values, v_values)
+                            if (isinstance(v_prior_values, (list, dict)) or
+                                    isinstance(v_values, (list, dict)) or
+                                    v_name.lower() in g_vars.start_index):
+                                v_values = merge_values(v_prior_values,
+                                                        v_values)
+                            elif v_values is None:
+                                # Null input leaves an existing scalar alone.
+                                v_values = v_prior_values
 
                     # Only the assigned variable can need squeezing.
                     if (
@@ -452,7 +459,7 @@ class Parser(object):
 
         return nmls
 
-    def _parse_variable(self, parent, patch_nml=None):
+    def _parse_variable(self, parent, patch_nml=None, in_place=True):
         """Parse a variable and return its name and values."""
         if not patch_nml:
             patch_nml = {}
@@ -601,10 +608,32 @@ class Parser(object):
                 self._update_tokens()
                 self._update_tokens()
 
+                # An indexed ancestor still builds a pending array update;
+                # its descendants must not also merge into the live object.
+                in_place = (in_place and v_idx is None and
+                            not isinstance(parent.get(v_name.lower()), list))
                 v_att, v_att_vals = self._parse_variable(
                     v_parent,
                     patch_nml=v_patch_nml,
+                    in_place=in_place,
                 )
+
+                if (in_place and
+                        (parent.get(v_name.lower()) is v_parent or
+                         not (v_parent.start_index or v_parent.positional or
+                              v_parent.sliced_attrs))):
+                    # Reuse the component container instead of constructing
+                    # another Namelist and merging it into this one later.
+                    # Keep fresh metadata-bearing containers on the existing
+                    # path, which determines how their metadata is retained.
+                    if v_att in v_parent:
+                        prior = v_parent[v_att]
+                        if (v_att_vals is not prior or
+                                not isinstance(prior, (list, dict))):
+                            v_parent[v_att] = merge_values(prior, v_att_vals)
+                    else:
+                        v_parent[v_att] = v_att_vals
+                    return v_name, v_parent
 
                 next_value = Namelist()
                 next_value[v_att] = v_att_vals
