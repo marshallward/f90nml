@@ -374,9 +374,12 @@ class Parser(object):
                         patch_nml=grp_patch
                     )
 
+                    updated_in_place = False
                     if v_name in g_vars:
                         v_prior_values = g_vars[v_name]
-                        v_values = merge_values(v_prior_values, v_values)
+                        updated_in_place = v_values is v_prior_values
+                        if not updated_in_place:
+                            v_values = merge_values(v_prior_values, v_values)
 
                     # Only the assigned variable can need squeezing.
                     if (
@@ -386,7 +389,8 @@ class Parser(object):
                     ):
                         v_values = v_values[0]
 
-                    g_vars[v_name] = v_values
+                    if not updated_in_place:
+                        g_vars[v_name] = v_values
 
                     # Deselect variable
                     v_name = None
@@ -722,6 +726,24 @@ class Parser(object):
             else:
                 # Scalar at the index (K=1)
                 scalar = collected[0] if collected else None
+                existing = parent.get(v_name.lower())
+                if (isinstance(existing, list)
+                        and v_name.lower() not in parent.positional):
+                    origin = single_idx_v_idx.first[0]
+                    if origin is None:
+                        origin = self.default_start_index
+                    offset = single_idx_v_idx.current[0] - origin
+                    if (offset >= 0 and
+                            (offset >= len(existing) or
+                             not isinstance(existing[offset], (list, dict)))):
+                        # Reuse the stored vector rather than constructing
+                        # and merging a padded temporary for one scalar.
+                        # Null input preserves an existing value, but can
+                        # still extend the represented array extent.
+                        if scalar is not None or offset >= len(existing):
+                            self._append_value(existing, scalar,
+                                               single_idx_v_idx)
+                        return v_name, existing
                 self._append_value(v_values, scalar, single_idx_v_idx)
             v_idx = single_idx_v_idx
 
@@ -793,8 +815,14 @@ class Parser(object):
 
                 v_idx.first[idx] = i_first
 
-            parent[v_name] = prepad_array(parent[v_name], p_idx,
-                                          v_idx.first)
+            # A one-dimensional vector with an unchanged origin needs no
+            # copying or padding. Multidimensional arrays retain the existing
+            # recursive handling.
+            if not (len(p_idx) == len(v_idx.first) == 1
+                    and p_idx == v_idx.first
+                    and isinstance(parent[v_name], list)):
+                parent[v_name] = prepad_array(parent[v_name], p_idx,
+                                              v_idx.first)
         elif v_name in parent:
             # If variable already existed without an index, then assume a
             # 1-based index
