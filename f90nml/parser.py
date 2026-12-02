@@ -665,6 +665,21 @@ class Parser(object):
                 single_idx_v_idx = v_idx
                 v_idx = None
 
+            preserve_nulls = False
+            if (v_idx is not None and len(v_idx.first) == 1
+                    and v_idx.step[0] > 0 and not patch_values
+                    and v_name.lower() not in parent.positional):
+                existing = parent.get(v_name.lower())
+                origin = v_idx.first[0]
+                if origin is None:
+                    origin = self.default_start_index
+                if (isinstance(existing, list)
+                        and v_idx.start[0] >= origin):
+                    # Apply a section directly to its stored vector. FIndex
+                    # still controls bounds, strides and excess-value handling.
+                    v_values = existing
+                    preserve_nulls = True
+
             # Add variables until next variable trigger
             while (self.token not in ('=', '(', '%') or
                    (self.prior_token, self.token) in (('=', '('), (',', '('))):
@@ -682,7 +697,8 @@ class Parser(object):
                     if (self.token in (',', '/', '&', '$') and
                             not (self.prior_token == ',' and
                                  self.token in ('/', '&', '$'))):
-                        self._append_value(v_values, None, v_idx, n_vals)
+                        self._append_value(v_values, None, v_idx, n_vals,
+                                           preserve_nulls=preserve_nulls)
 
                 elif self.prior_token == '*':
                     if self.token not in ('/', '&', '$'):
@@ -700,11 +716,13 @@ class Parser(object):
                     else:
                         next_value = self._parse_value()
 
-                    self._append_value(v_values, next_value, v_idx, n_vals)
+                    self._append_value(v_values, next_value, v_idx, n_vals,
+                                       preserve_nulls=preserve_nulls)
 
                 else:
                     next_value = self._parse_value()
-                    self._append_value(v_values, next_value, v_idx, n_vals)
+                    self._append_value(v_values, next_value, v_idx, n_vals,
+                                       preserve_nulls=preserve_nulls)
 
                 # Reset default repeat factor for subsequent values
                 n_vals = 1
@@ -1012,7 +1030,8 @@ class Parser(object):
         # Update tokens, ignoring padding
         self.token, self.prior_token = next_token, self.token
 
-    def _append_value(self, v_values, next_value, v_idx=None, n_vals=1):
+    def _append_value(self, v_values, next_value, v_idx=None, n_vals=1,
+                      preserve_nulls=False):
         """Update a list of parsed values with a new value."""
         for _ in range(n_vals):
             if v_idx:
@@ -1058,6 +1077,9 @@ class Parser(object):
 
                 # On the deepest level, we explicitly assign the value
                 i_v, i_s = v_i[-1], v_s[-1]
+                if (preserve_nulls and next_value is None
+                        and i_v - i_s < len(v_subval)):
+                    continue
                 try:
                     v_subval[i_v - i_s] = next_value
                 except IndexError:
