@@ -8,13 +8,20 @@ the values of basic Fortran data types into equivalent Python values.
 """
 import re
 
+_float_exp_re = re.compile('(?<=[^eEdD])(?=[+-])')
+
 
 def pyfloat(v_str):
     """Convert string repr of Fortran floating point to Python double."""
     # NOTE: There is no loss of information from SP to DP floats
 
-    return float(re.sub('(?<=[^eEdD])(?=[+-])', 'e',
-                        v_str.strip().lower().replace('d', 'e')))
+    v_str = v_str.strip().lower().replace('d', 'e')
+    # An omitted exponent marker requires a sign after the leading character.
+    # Ordinary unsigned exponents and decimals need no regular expression.
+    tail = v_str[1:]
+    if '+' in tail or '-' in tail:
+        v_str = _float_exp_re.sub('e', v_str)
+    return float(v_str)
 
 
 def pycomplex(v_str):
