@@ -969,6 +969,9 @@ class Parser(object):
 
         # Quoted strings need no numeric or logical conversion attempts.
         if v_str[0] in ("'", '"'):
+            # Record terminators are not part of character input.  Keep the
+            # original token intact for patching, including its line endings.
+            v_str = v_str.replace('\r', '').replace('\n', '')
             return pystr(v_str)
 
         recast_funcs = [int, pyfloat, pycomplex, pybool, pystr]

@@ -240,8 +240,8 @@ class Test(unittest.TestCase):
 
         self.string_multiline_nml = {
             'string_multiline_nml': {
-                'empty': '\n\n',
-                'trailing_whitespace': ' \n \n'
+                'empty': '',
+                'trailing_whitespace': '  '
             }
         }
 
@@ -842,6 +842,32 @@ class Test(unittest.TestCase):
     def test_string_multiline(self):
         test_nml = f90nml.read('string_multiline.nml')
         self.assertEqual(self.string_multiline_nml, test_nml)
+
+    def test_string_multiline_records(self):
+        for eol in ('\n', '\r\n', '\r'):
+            for quote in ("'", '"'):
+                for left, right in (('A', 'B'), ('A ', ' B')):
+                    text = '&g value={0}{1}{2}{3}{0} /'.format(
+                        quote, left, eol, right)
+                    expected = {'g': {'value': left + right}}
+                    self.assertEqual(f90nml.reads(text), expected)
+                    self.assertEqual(f90nml.read(StringIO(text)), expected)
+
+    def test_string_multiline_patch(self):
+        text = "&g\n value='A \r\n B'\n other=1\n/\n"
+        output = StringIO()
+        nml = f90nml.patch(StringIO(text), {'g': {'other': 2}}, output)
+        self.assertEqual(nml, {'g': {'value': 'A  B', 'other': 2}})
+        self.assertEqual(output.getvalue(), text.replace('other=1', 'other=2'))
+
+    def test_string_multiline_roundtrip(self):
+        nml = f90nml.Namelist({'g': {'value': 'ABCD'}})
+        nml.split_strings = True
+        nml.column_width = 14
+        output = StringIO()
+        nml.write(output)
+        self.assertIn("'A\nBCD'", output.getvalue())
+        self.assertEqual(f90nml.reads(output.getvalue()), nml)
 
     def test_dtype(self):
         test_nml = f90nml.read('dtype.nml')
