@@ -1288,6 +1288,20 @@ class Test(unittest.TestCase):
         self.assertIn('  x(2) =', text)
         self.assertEqual(f90nml.reads(text)['group']['y'], 10)
 
+    def test_patch_indexed_records_preserves_other_null_assignments(self):
+        source = ('&group\n  x(1) = 1\n  x(2) = 2\n  x(2) = ,\n'
+                  '  y(1:2) = 3, 4\n  y(1:2) = , 5\n'
+                  '  z(1) = 6\n  z(2) = 7\n/\n')
+        expected = source.replace('z(1) = 6', 'z(1) = 8')
+        expected = expected.replace('z(2) = 7', 'z(2) = 9')
+        output = StringIO()
+        actual = f90nml.patch(StringIO(source), {'group': {'z': [8, 9]}},
+                              output)
+        self.assertEqual(output.getvalue(), expected)
+        self.assertEqual(actual.todict(), f90nml.reads(expected).todict())
+        self.assertEqual(actual['group']['x'], [1, 2])
+        self.assertEqual(actual['group']['y'], [3, 5])
+
     def test_repatch(self):
         f90nml.patch('repatch.nml', self.repatch_nml, 'tmp.nml')
         test_nml = f90nml.read('tmp.nml')
