@@ -1263,6 +1263,31 @@ class Test(unittest.TestCase):
         self.assertEqual(output.getvalue(), expected)
         self.assertEqual(actual.todict(), f90nml.reads(expected).todict())
 
+    def test_patch_mixed_array_record_styles(self):
+        source = ('&indexed\n  x(2) = 2\n  x(1) = 1\n/\n'
+                  '&whole\n  x = 3, 4\n/\n'
+                  '&section\n  x(2:3) = 5, 6\n/\n')
+        expected = ('&indexed\n  x(2) = 8\n  x(1) = 7\n/\n'
+                    '&whole\n  x = 9, 10\n/\n'
+                    '&section\n  x(2:3) = 11, 12\n/\n')
+        values = {'indexed': {'x': [7, 8]}, 'whole': {'x': [9, 10]},
+                  'section': {'x': [11, 12]}}
+        output = StringIO()
+        actual = f90nml.patch(StringIO(source), values, output)
+        self.assertEqual(output.getvalue(), expected)
+        self.assertEqual(actual.todict(), f90nml.reads(expected).todict())
+
+    def test_patch_longer_array_preserves_indexed_record_names(self):
+        source = '&group\n  x(1) = 1\n  x(2) = 2\n  y = 5\n/\n'
+        output = StringIO()
+        f90nml.patch(StringIO(source),
+                     {'group': {'x': [6, 7, 8], 'y': 10}}, output)
+        # Growth is unsupported, but must not overwrite a later assignment.
+        text = output.getvalue()
+        self.assertIn('  x(1) =', text)
+        self.assertIn('  x(2) =', text)
+        self.assertEqual(f90nml.reads(text)['group']['y'], 10)
+
     def test_repatch(self):
         f90nml.patch('repatch.nml', self.repatch_nml, 'tmp.nml')
         test_nml = f90nml.read('tmp.nml')
