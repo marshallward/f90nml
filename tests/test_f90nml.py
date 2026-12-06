@@ -735,6 +735,10 @@ class Test(unittest.TestCase):
         self.assertEqual(self.empty_nml, test_nml)
         self.assert_write(test_nml, 'empty.nml')
 
+    def test_unnamed_group(self):
+        nml_str = '&\n    x = 1\n/\n'
+        self.assertRaises(ValueError, f90nml.reads, nml_str)
+
     def test_null(self):
         test_nml = f90nml.read('null.nml')
         self.assertEqual(self.null_nml, test_nml)
