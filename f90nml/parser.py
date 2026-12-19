@@ -741,6 +741,19 @@ class Parser(object):
                         if (p_idx < len(patch_values)
                                 and check_for_value(lookahead)
                                 and self.token != ','):
+                            # Extend a plain list at its last value, before
+                            # writing the separator and trailing comments.
+                            # Null and repeat tokens can break the one-to-one
+                            # correspondence between tokens and values.
+                            if (v_idx_bounds is None and len(v_values) == p_idx
+                                    and p_idx + 1 < len(patch_values)
+                                    and self._last_value()):
+                                tail = ', '.join(
+                                    patch_nml._f90repr(v)
+                                    for v in patch_values[p_idx:])
+                                self._update_tokens(override=tail)
+                                break
+
                             p_val = patch_values[p_idx]
                             p_repr = patch_nml._f90repr(patch_values[p_idx])
                             p_idx += 1
@@ -986,6 +999,18 @@ class Parser(object):
                 return value
             except ValueError:
                 continue
+
+    def _last_value(self):
+        """Look for the next assignment or the end of the group."""
+        self.tokens, tokens = itertools.tee(self.tokens)
+        skip = self.comment_tokens + whitespace
+        tokens = (t for t in tokens if t[0] not in skip)
+        token = next(tokens, None)
+        if token == ',':
+            token = next(tokens, None)
+        if token in ('/', '&', '$'):
+            return True
+        return next(tokens, None) in ('=', '(', '%')
 
     def _update_tokens(self, write_token=True, override=None,
                        patch_skip=False):

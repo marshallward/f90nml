@@ -1221,6 +1221,27 @@ class Test(unittest.TestCase):
         finally:
             os.remove('tmp.nml')
 
+    def test_patch_longer_array(self):
+        source = '&sect\nids = 1, 2\nfoo = 10\nbar = 20\n/\n'
+        patch = {'sect': {'ids': [3, 4, 5], 'foo': 6.0, 'bar': 7.0}}
+        output = StringIO()
+        result = f90nml.patch(StringIO(source), patch, output)
+        self.assertEqual(output.getvalue(),
+                         '&sect\nids = 3, 4, 5\nfoo = 6.0\nbar = 7.0\n/\n')
+        self.assertEqual(f90nml.reads(output.getvalue()), result)
+
+    def test_patch_longer_array_boundaries(self):
+        for suffix in (' ! note\n/', ',foo=3 /', ', ! note\nfoo(1)=3 /',
+                       '\nfoo%bar=3 /', '\n&end'):
+            output = StringIO()
+            suffix += '\n'
+            source = "&g names='a', 'b'" + suffix
+            patch = {'g': {'names': ['x', 'y', 'a,b', 'z']}}
+            result = f90nml.patch(StringIO(source), patch, output)
+            self.assertEqual(output.getvalue(),
+                             "&g names='x', 'y', 'a,b', 'z'" + suffix)
+            self.assertEqual(f90nml.reads(output.getvalue()), result)
+
     def test_repatch(self):
         f90nml.patch('repatch.nml', self.repatch_nml, 'tmp.nml')
         test_nml = f90nml.read('tmp.nml')
