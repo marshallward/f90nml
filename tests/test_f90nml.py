@@ -1619,6 +1619,16 @@ class Test(unittest.TestCase):
         test_nml = f90nml.read('no_eol_in_eof.nml')
         # TODO: Test values
 
+    def test_patch_no_final_newline(self):
+        patch = {'sect': {'ids': [3, 4, 5], 'foo': 6.0, 'bar': 7.0}}
+        for terminator in ('/', '&end', '$end'):
+            source = '&sect\nids = 1, 2\nfoo = 10\nbar = 20\n' + terminator
+            output = StringIO()
+            result = f90nml.patch(StringIO(source), patch, output)
+            expected = '&sect\nids = 3, 4, 5\nfoo = 6.0\nbar = 7.0\n'
+            self.assertEqual(output.getvalue(), expected + terminator)
+            self.assertEqual(f90nml.reads(output.getvalue()), result)
+
     def test_namelist_patch(self):
         nml = f90nml.Namelist({
             'a_nml': {
