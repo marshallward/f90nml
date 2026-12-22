@@ -1633,6 +1633,25 @@ class Test(unittest.TestCase):
         test_nml = f90nml.read('types.nml')
         self.assert_write(test_nml, 'types_sorted.nml', sort=True)
 
+    def test_sorted_output_keeps_indices(self):
+        test_nml = f90nml.reads(
+            '&g\n'
+            '    t(2)%x = 7\n'
+            '    b(3:5) = 1, 2, 3\n'
+            '    a = 0\n'
+            '/\n'
+        )
+        out = StringIO()
+        f90nml.write(test_nml, out, sort=True)
+        self.assertEqual(
+            out.getvalue(),
+            '&g\n'
+            '    a = 0\n'
+            '    b(3:5) = 1, 2, 3\n'
+            '    t(2)%x = 7\n'
+            '/\n'
+        )
+
     def test_extern_cmt(self):
         test_nml = f90nml.read('extern_cmt.nml')
         self.assertEqual(self.extern_cmt_nml, test_nml)
