@@ -9,11 +9,8 @@ import warnings
 import argparse
 import json
 import os
+import re
 import sys
-try:
-    from StringIO import StringIO   # Python 2.x
-except ImportError:
-    from io import StringIO         # Python 3.x
 try:
     from collections import OrderedDict
 except ImportError:
@@ -35,6 +32,32 @@ except ImportError:
     has_yaml = False
 
 
+def _group_variables(variables, default_group, input_data):
+    """Group assignments by name, keeping their order within each group."""
+    groups = OrderedDict()
+    for expr in variables:
+        # Only a leading group name qualifies an assignment.  Array sections
+        # and quoted values can also contain colons.
+        prefix = re.match(r'^([a-zA-Z][a-zA-Z0-9_]*):', expr)
+        if prefix:
+            group = prefix.group(1)
+            expr = expr[prefix.end():]
+        else:
+            if not default_group:
+                if not input_data:
+                    print('f90nml: error: no namelist groups in input; '
+                          'specify a group with --group.', file=sys.stderr)
+                    sys.exit(-1)
+                default_group = list(input_data.keys())[0]
+                warnings.warn(
+                    "f90nml: warning: Assuming variables are in group '{g}'."
+                    "".format(g=default_group)
+                )
+            group = default_group
+        groups.setdefault(group.lower(), []).append(expr)
+    return groups
+
+
 def parse():
     """Parse the command line input arguments."""
     parser = argparse.ArgumentParser()
@@ -48,7 +71,7 @@ def parse():
     parser.add_argument('--variable', '-v', action='append',
                         help="specify the namelist variable to add or modify, "
                         "followed by the new value. Expressions are of the "
-                        "form `VARIABLE=VALUE`")
+                        "form `VARIABLE=VALUE` or `GROUP:VARIABLE=VALUE`")
     parser.add_argument('--patch', '-p', action='store_true',
                         help="modify the existing namelist as a patch")
     parser.add_argument('--format', '-f', action='store',
@@ -135,25 +158,11 @@ def parse():
     # Construct the update namelist
     update_nml = {}
     if args.variable:
-        if not args.group:
-            if not input_data:
-                print('f90nml: error: no namelist groups in input; '
-                      'specify a group with --group.', file=sys.stderr)
-                sys.exit(-1)
-
-            # Use the first available group
-            grp = list(input_data.keys())[0]
-            warnings.warn(
-                'f90nml: warning: Assuming variables are in group \'{g}\'.'
-                ''.format(g=grp)
-            )
-        else:
-            grp = args.group
-
-        update_nml_str = '&{0} {1} /\n'.format(grp, ', '.join(args.variable))
-        update_io = StringIO(update_nml_str)
-        update_nml = f90nml.read(update_io)
-        update_io.close()
+        groups = _group_variables(args.variable, args.group, input_data)
+        update_nml = f90nml.reads(''.join(
+            '&{0} {1} /\n'.format(name, ', '.join(values))
+            for name, values in groups.items()
+        ))
 
     # Target output
     output_file = open(output_fname, 'w') if output_fname else sys.stdout
@@ -167,7 +176,7 @@ def parse():
 
     else:
         # Update the input namelist directly
-        if update_nml:
+        for grp in update_nml:
             try:
                 input_data[grp].update(update_nml[grp])
             except KeyError:

@@ -1729,6 +1729,30 @@ class Test(unittest.TestCase):
 
         self.assertEqual(source_str, target_str)
 
+    def test_cli_multiple_groups(self):
+        cmd = ['f90nml', '-v', 'grid:nx=8', '-v', 'time:steps=5',
+               '-v', 'GRID:ny=4']
+        output = f90nml.reads(self.get_cli_output(cmd))
+        self.assertEqual(output, {'grid': {'nx': 8, 'ny': 4},
+                                  'time': {'steps': 5}})
+
+    def test_cli_group_and_qualified_variables(self):
+        cmd = ['f90nml', '-g', 'grid', '-v', 'values(1:2)=1,2',
+               '-v', 'time:steps=5', '-v', "label='x:y'"]
+        output = f90nml.reads(self.get_cli_output(cmd))
+        self.assertEqual(output['grid']['values'], [1, 2])
+        self.assertEqual(output['grid']['label'], 'x:y')
+        self.assertEqual(output['time']['steps'], 5)
+
+    def test_cli_patch_multiple_groups(self):
+        with open('tmp.nml', 'w') as source:
+            source.write('&open_group a=1 /\n&closed_group b=2 /\n')
+        cmd = ['f90nml', '-p', '-v', 'open_group:a=3',
+               '-v', 'closed_group:b=4', 'tmp.nml']
+        output = f90nml.reads(self.get_cli_output(cmd))
+        self.assertEqual(output['open_group']['a'], 3)
+        self.assertEqual(output['closed_group']['b'], 4)
+
     def test_cli_replace(self):
         cmd = ['f90nml', '-g', 'types_nml', '-v', 'v_integer=5',
                '-v', 'v_logical=.false.', 'types.nml']
