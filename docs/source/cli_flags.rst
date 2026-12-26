@@ -9,6 +9,7 @@
 
 -v EXPR, --variable EXPR      specify the namelist variable to add or modify,
                               followed by the new value.  Expressions are of
-                              the form "VARIABLE=VALUE"
+                              the form "VARIABLE=VALUE" or
+                              "GROUP:VARIABLE=VALUE"
 
 --version                     output version information and exit
