@@ -1172,13 +1172,13 @@ class Namelist(OrderedDict):
 
     def _f90str(self, value):
         """Return a Fortran 90 representation of a string."""
-        # Replace Python quote escape sequence with Fortran
-        result = repr(str(value)).replace("\\'", "''").replace('\\"', '""')
+        result = repr(str(value))
+        quote = result[0]
 
-        # Un-escape the Python backslash escape sequence
-        result = result.replace('\\\\', '\\')
-
-        return result
+        # Only escaped delimiters in the string body need doubling. A
+        # trailing backslash must not be paired with the closing delimiter.
+        body = result[1:-1].replace('\\' + quote, quote * 2)
+        return quote + body.replace('\\\\', '\\') + quote
 
 
 class Cogroup(list):
