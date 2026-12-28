@@ -854,6 +854,11 @@ class Parser(object):
         if v_name.lower() in parent.start_index:
             p_idx = parent.start_index[v_name.lower()]
 
+            if len(p_idx) != len(v_idx.first):
+                raise ValueError(
+                    '{0} was assigned with {1} indices but earlier with {2}.'
+                    .format(v_name, len(v_idx.first), len(p_idx)))
+
             for idx, pv in enumerate(zip(p_idx, v_idx.first)):
                 if all(i is None for i in pv):
                     i_first = None

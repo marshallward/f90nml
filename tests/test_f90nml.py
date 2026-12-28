@@ -2077,6 +2077,12 @@ class Test(unittest.TestCase):
         # valid stride
         self.assertEqual(_get_array_stride([0, 2, 4]), 2)
 
+    def test_vector_rank_mismatch(self):
+        for nml_str in (
+                '&idx_nml\n    x(1, 1) = 1\n    x(2) = 2\n/\n',
+                '&idx_nml\n    x(2) = 2\n    x(1, 1) = 1\n/\n'):
+            self.assertRaises(ValueError, f90nml.reads, nml_str)
+
     def test_complex_signed_imag(self):
         nml_str = (
             '&complex_nml\n'
