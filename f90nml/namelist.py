@@ -781,12 +781,13 @@ class Namelist(OrderedDict):
         if self.uppercase:
             grp_name = grp_name.upper()
 
+        grp_items = grp_vars.items()
         if sort:
-            grp_vars = Namelist(sorted(grp_vars.items(), key=lambda t: t[0]))
+            grp_items = sorted(grp_items, key=lambda t: t[0])
 
         print('&{0}'.format(grp_name), file=nml_file)
 
-        for v_name, v_val in grp_vars.items():
+        for v_name, v_val in grp_items:
 
             v_start = grp_vars.start_index.get(v_name, None)
             positional = v_name.lower() in grp_vars.positional
