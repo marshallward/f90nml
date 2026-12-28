@@ -1,3 +1,36 @@
+1.6:
+    - When reading quoted strings that span multiple lines, the parser now
+      discards line endings but preserves surrounding spaces.  In 1.5, the
+      line endings became part of the string value.
+
+    - Patches now match repeated groups (cogroups) in order and append any
+      additional groups.  Thanks to Paolo Valletta.
+
+    - Improved support for arrays of derived types, including nested
+      components, strided sections, and assignments that mix positional
+      values and named components.  Thanks to Ken Lauer (@ken-lauer).
+
+    - A scalar default start index now applies to every array dimension.
+      Null values in array section assignments now preserve existing
+      component values.  Thanks to @CAOShurong.
+
+    - The parser now accepts uppercase &END and detects unclosed groups
+      before the next group begins.  Thanks to David Hohn.
+
+    - Converting a namelist to a dictionary no longer modifies the original
+      arrays of complex numbers or derived types.  Thanks to @fbirds5230.
+
+    - Fixed parsing of floating-point values with surrounding whitespace and
+      an omitted exponent letter.  Thanks to Chen-Yang Su.
+
+    - The CLI now reports when a variable assignment needs an explicit
+      --group because the input contains no groups.  Thanks to @CAOShurong.
+
+    - Reduced copying and repeated array traversal when parsing assignments.
+
+    - Simplified the scanner and added scanner tests.  Numeric kind suffixes
+      such as _8 in 1_8 are no longer scanned as part of the number.
+
 1.5:
     - The scanner is now a more formally constructed DFA.  This has led to
       several internal changes.
