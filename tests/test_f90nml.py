@@ -839,6 +839,11 @@ class Test(unittest.TestCase):
         self.assertEqual(self.string_nml, test_nml)
         self.assert_write(test_nml, 'string_target.nml')
 
+    def test_backslash_next_to_quote(self):
+        for value in ('C:\\Temp\\', "a\\'b", 'a\\"b', "a\\'b\"c"):
+            nml = f90nml.Namelist({'g': {'value': value}})
+            self.assertEqual(f90nml.reads(str(nml)), nml)
+
     def test_string_multiline(self):
         test_nml = f90nml.read('string_multiline.nml')
         self.assertEqual(self.string_multiline_nml, test_nml)
