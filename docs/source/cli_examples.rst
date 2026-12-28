@@ -61,6 +61,12 @@ Multiple variables can be set with separate flags or separated by commas::
 
 Spaces should not be used when assigning values.
 
+To set variables in different groups, prefix each expression with its
+group name and a colon.  The prefix applies only to that ``-v`` flag.
+Unqualified expressions still use ``-g`` or the first input group::
+
+   $ f90nml -v grid:nx=8 -v time:steps=5 -v grid:ny=4
+
 When the namelist group is unspecified, the first group is assumed::
 
    $ f90nml -v steps=432 config.nml
