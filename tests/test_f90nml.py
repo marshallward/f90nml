@@ -1422,6 +1422,60 @@ class Test(unittest.TestCase):
         for ptype in ({}, [], set()):
             self.assertRaises(ValueError, nml._f90repr, ptype)
 
+    def test_namelist_invalid_values(self):
+        class C(object):
+            pass
+
+        c = C()
+
+        # Arbitrary object at initialization (issue #103)
+        self.assertRaises(ValueError, f90nml.Namelist, {'config_nml': {'x': c}})
+
+        # Invalid assignment on an existing Namelist group
+        nml = f90nml.Namelist({'config_nml': {}})
+        self.assertRaises(ValueError, nml['config_nml'].__setitem__, 'x', c)
+
+        # Invalid objects inside lists and nested lists
+        self.assertRaises(
+            ValueError, f90nml.Namelist, {'config_nml': {'x': [c]}}
+        )
+        self.assertRaises(
+            ValueError, f90nml.Namelist, {'config_nml': {'x': [[1, c]]}}
+        )
+        self.assertRaises(
+            ValueError, f90nml.Namelist, {'config_nml': {'x': set([1, 2])}}
+        )
+        self.assertRaises(
+            ValueError, f90nml.Namelist, {'config_nml': {'x': (1, 2)}}
+        )
+        self.assertRaises(
+            ValueError, f90nml.Namelist, {'config_nml': {'x': b'abc'}}
+        )
+        self.assertRaises(
+            ValueError,
+            f90nml.Namelist,
+            {'config_nml': {'x': f90nml.Namelist.RepeatValue(2, c)}},
+        )
+
+        # Valid primitive, nested, None, RepeatValue, and metadata inputs
+        valid = f90nml.Namelist({
+            'config_nml': {
+                'i': 1,
+                'f': 2.5,
+                'z': 1 + 2j,
+                'b': True,
+                's': 'hello',
+                'n': None,
+                'arr': [1, None, [2, 3]],
+                'dt': [{'a': 1}, None, {'b': 'two'}],
+                'rep': f90nml.Namelist.RepeatValue(2, 5),
+                '_positional': set(['dt']),
+                '_sliced_attrs': {'dt': ['a']},
+            }
+        })
+        self.assertEqual(valid['config_nml']['i'], 1)
+        self.assertEqual(valid['config_nml']['arr'], [1, None, [2, 3]])
+
     def test_pybool(self):
         for fstr_true in ('true', '.true.', 't', '.t.'):
             self.assertEqual(pybool(fstr_true), True)

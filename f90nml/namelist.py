@@ -259,9 +259,13 @@ class Namelist(OrderedDict):
             for nml in value:
                 self.add_cogroup(key, nml)
         elif isinstance(key, NmlKey):
+            if key._key not in _METADATA_KEYS:
+                _validate_f90_value(value)
             super(Namelist, self).__setitem__(key._key, value)
         else:
             lkey = key.lower()
+            if lkey not in _METADATA_KEYS:
+                _validate_f90_value(value)
             super(Namelist, self).__setitem__(lkey, value)
 
     def __str__(self):
@@ -1315,3 +1319,33 @@ def is_nullable_list(val, vtype):
     return (isinstance(val, list) and
             any(isinstance(v, vtype) for v in val) and
             all((isinstance(v, vtype) or v is None) for v in val))
+
+
+_FAST_SCALAR_TYPES = (bool, int, float, complex, str, type(None))
+_METADATA_KEYS = (
+    '_start_index',
+    '_positional',
+    '_sliced_attrs',
+    '_complex',
+    '_indent',
+    '_index',
+)
+
+
+def _validate_f90_value(value):
+    """Validate that value can be represented in a Fortran namelist."""
+    if isinstance(value, _FAST_SCALAR_TYPES):
+        return
+    if isinstance(value, (numbers.Complex, basestring)):
+        return
+    if isinstance(value, (Namelist, Cogroup)):
+        return
+    if isinstance(value, Namelist.RepeatValue):
+        _validate_f90_value(value.value)
+        return
+    if isinstance(value, list):
+        for item in value:
+            _validate_f90_value(item)
+        return
+    raise ValueError('Type {0} of {1} cannot be converted to a Fortran'
+                     ' type.'.format(type(value), value))
