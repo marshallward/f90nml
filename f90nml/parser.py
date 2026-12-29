@@ -334,12 +334,32 @@ class Parser(object):
             # save whether & or $ is opening this group
             opening_token = self.token
 
+            # A group name must directly follow the opening token
+            self.tokens, peek_iter = itertools.tee(self.tokens)
+            first_raw = next(peek_iter, None)
+            unnamed = first_raw is not None and first_raw[0] in whitespace
+
             # Create the next namelist
             try:
                 self._update_tokens()
             except StopIteration:
                 raise ValueError('End-of-file after namelist group token `&`.')
             g_name = self.token
+
+            if unnamed:
+                # The first token is a variable if it is followed by an
+                # assignment, in which case the group has no name.
+                self.tokens, peek_iter = itertools.tee(self.tokens)
+                skip = self.comment_tokens + whitespace
+                next_tok = next(
+                    (t for t in peek_iter if t[0] not in skip),
+                    None
+                )
+                if next_tok in ('=', '%', '('):
+                    raise ValueError(
+                        "f90nml: error: Namelist group '{}' has no name."
+                        .format(opening_token)
+                    )
 
             g_vars = Namelist()
             v_name = None
