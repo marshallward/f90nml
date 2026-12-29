@@ -990,7 +990,13 @@ class Parser(object):
     def _update_tokens(self, write_token=True, override=None,
                        patch_skip=False):
         """Update tokens to the next available values."""
-        next_token = next(self.tokens)
+        try:
+            next_token = next(self.tokens)
+        except StopIteration:
+            # The file ends directly after the current token
+            if self.pfile and write_token and not patch_skip:
+                self.pfile.write(override if override else self.token)
+            raise
 
         # Ordinary reads only need to skip padding and advance the tokens.
         if not self.pfile:
