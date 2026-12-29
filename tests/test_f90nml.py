@@ -1249,6 +1249,18 @@ class Test(unittest.TestCase):
         finally:
             os.remove('tmp.nml')
 
+    def test_patch_no_final_newline(self):
+        for end in ('/', '&end', '$end', '/ ! comment'):
+            text = '&g\n    a = 1\n    b = 2\n' + end
+            output = StringIO()
+            f90nml.patch(StringIO(text), {'g': {'a': 5}}, output)
+            self.assertEqual(output.getvalue(), text.replace('a = 1', 'a = 5'))
+
+            output = StringIO()
+            nml = f90nml.patch(StringIO(text), {'h': {'c': 3}}, output)
+            self.assertTrue(output.getvalue().startswith(text))
+            self.assertEqual(f90nml.reads(output.getvalue()), nml)
+
     def test_no_selfpatch(self):
         patch_nml = f90nml.read('types_patch.nml')
         self.assertRaises(ValueError, f90nml.patch,
