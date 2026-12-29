@@ -869,6 +869,14 @@ class Test(unittest.TestCase):
         self.assertIn("'A\nBCD'", output.getvalue())
         self.assertEqual(f90nml.reads(output.getvalue()), nml)
 
+    def test_split_strings_escaped_quote(self):
+        for value in ("it's", "''", "a''b'", 'say "hi"', "'\"'\"'"):
+            for width in range(1, 25):
+                nml = f90nml.Namelist({'g': {'value': value * 3, 'x': 1}})
+                nml.split_strings = True
+                nml.column_width = width
+                self.assertEqual(f90nml.reads(str(nml)), nml)
+
     def test_dtype(self):
         test_nml = f90nml.read('dtype.nml')
         self.assertEqual(self.dtype_nml, test_nml)

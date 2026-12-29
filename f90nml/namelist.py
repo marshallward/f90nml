@@ -983,6 +983,7 @@ class Namelist(OrderedDict):
 
                         # Split the line along idx until we either exceed the
                         #   column width, or read the end of the string.
+                        idx = self._split_index(v_str, 0, idx)
                         v_l, v_r = v_str[:idx], v_str[idx:]
 
                         if v_r:
@@ -1000,8 +1001,10 @@ class Namelist(OrderedDict):
                                     val_strs.append(val_line)
                                     val_line = ''
 
-                                    idx = column_width - len(v_comma.rstrip())
-                                    v_l, v_r = v_r[:idx], v_r[idx:]
+                                    start = idx
+                                    idx += column_width - len(v_comma.rstrip())
+                                    idx = self._split_index(v_str, start, idx)
+                                    v_l, v_r = v_str[start:idx], v_str[idx:]
 
                                 v_str = v_l
 
@@ -1124,6 +1127,22 @@ class Namelist(OrderedDict):
             }
 
         return nmldict
+
+    @staticmethod
+    def _split_index(v_str, start, stop):
+        """Adjust the end of a line of a split string representation.
+
+        A quote in the string is escaped by repeating it, and the pair must
+        stay on one line.  ``start`` is the index where the line begins.
+        """
+        delim = v_str[0]
+        body = v_str[1:stop]
+        n_delims = len(body) - len(body.rstrip(delim))
+        if n_delims % 2 and v_str[stop:stop + 1] == delim:
+            # Move the pair to the next line, unless this line would be empty
+            stop += -1 if stop - start > 1 else 1
+
+        return stop
 
     def _f90repr(self, value):
         """Convert primitive Python types to equivalent Fortran strings."""
