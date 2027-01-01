@@ -10,6 +10,7 @@ from __future__ import print_function
 
 import warnings
 import copy
+import numbers
 from string import whitespace
 import itertools
 
@@ -17,6 +18,11 @@ from f90nml.findex import FIndex
 from f90nml.fpy import pyfloat, pycomplex, pybool, pystr
 from f90nml.namelist import Namelist
 from f90nml.scanner import scan
+
+try:
+    _STRING_TYPE = basestring
+except NameError:
+    _STRING_TYPE = str
 
 
 class Parser(object):
@@ -306,9 +312,29 @@ class Parser(object):
     def _readstream(self, nml_file, nml_patch_in=None):
         """Parse an input stream containing a Fortran namelist."""
         nml_patch = nml_patch_in if nml_patch_in is not None else Namelist()
-        f90lex = scan(nml_file)
+        tokens = scan(nml_file)
 
-        self.tokens = iter(f90lex)
+        # Discover the source indices before editing, since assignments can
+        # appear out of order and the output stream need not support seeking.
+        indexed_groups = []
+        arrays = {
+            name for group in nml_patch.values() if isinstance(group, Namelist)
+            for name, values in group.items()
+            if isinstance(values, list) and len(values) > 1
+        }
+        if arrays and has_indexed_name(tokens, arrays, self.comment_tokens):
+            source = copy.copy(self)
+            source.pfile = None
+            source._read_tokens(tokens, Namelist(), collect=indexed_groups)
+
+        return self._read_tokens(
+            tokens, nml_patch, indexed_groups=indexed_groups)
+
+    def _read_tokens(self, tokens, nml_patch, collect=None,
+                     indexed_groups=()):
+        """Read scanned tokens and optionally track simple array indices."""
+        indexed_groups = iter(indexed_groups)
+        self.tokens = iter(tokens)
         nmls = Namelist()
 
         # Attempt to get first token; abort on empty file
@@ -353,6 +379,23 @@ class Parser(object):
                     g_key = p_key._key
                     break
             grp_patch = nml_patch.pop(g_key, Namelist())
+            source_indices = next(indexed_groups, {})
+            indexed_patch = {}
+            for name, indices in source_indices.items():
+                values = grp_patch.get(name)
+                if not isinstance(values, list) or len(values) < 2:
+                    continue
+                if not indices or None in indices:
+                    continue
+                lower = min(indices)
+                domain = range(lower, lower + len(values))
+                origin = grp_patch.start_index.get(name, [lower])
+                if (origin == [lower] and set(indices) == set(domain)
+                        and all(isinstance(v, (numbers.Complex, _STRING_TYPE))
+                                for v in values)):
+                    indexed_patch[name] = dict(zip(domain, values))
+                    grp_patch.pop(name)
+            group_indices = {} if collect is not None else None
 
             # Populate the namelist group
             while g_name:
@@ -371,7 +414,9 @@ class Parser(object):
 
                     v_name, v_values = self._parse_variable(
                         g_vars,
-                        patch_nml=grp_patch
+                        patch_nml=grp_patch,
+                        indexed_patch=indexed_patch,
+                        collect_indices=group_indices,
                     )
 
                     updated_in_place = False
@@ -437,6 +482,9 @@ class Parser(object):
                     else:
                         nmls[g_name] = g_vars
 
+                    if collect is not None:
+                        collect.append(group_indices)
+
                     # Reset state
                     g_name, g_vars = None, None
 
@@ -459,13 +507,15 @@ class Parser(object):
 
         return nmls
 
-    def _parse_variable(self, parent, patch_nml=None, in_place=True):
+    def _parse_variable(self, parent, patch_nml=None, in_place=True,
+                        indexed_patch=None, collect_indices=None):
         """Parse a variable and return its name and values."""
-        if not patch_nml:
+        if patch_nml is None:
             patch_nml = {}
 
         v_name = self.prior_token
         v_values = []
+        simple_index = None
 
         # Patch state
         patch_values = None
@@ -650,13 +700,15 @@ class Parser(object):
             # Check if value is in the namelist patch
             # TODO: Edit `Namelist` to support case-insensitive `pop` calls
             #       (Currently only a problem in PyPy2)
-            if v_name in patch_nml:
+            indexed_values = (indexed_patch or {}).get(v_name.lower())
+            if indexed_values is not None:
+                patch_values = [indexed_values[v_idx.start[0]]]
+            elif v_name in patch_nml:
                 patch_values = patch_nml.pop(v_name.lower())
-
                 if not isinstance(patch_values, list):
                     patch_values = [patch_values]
 
-                p_idx = 0
+            p_idx = 0
 
             # `var(N) = v1, v2, ..., vK`: collect values flat and decide
             # later whether to store as scalar (K=1) or as a Fortran
@@ -680,12 +732,14 @@ class Parser(object):
                     v_values = existing
                     preserve_nulls = True
 
+            repeated = False
             # Add variables until next variable trigger
             while (self.token not in ('=', '(', '%') or
                    (self.prior_token, self.token) in (('=', '('), (',', '('))):
 
                 # Check for repeated values
                 if self.token == '*':
+                    repeated = True
                     n_vals = self._parse_value()
                     assert isinstance(n_vals, int)
                     self._update_tokens()
@@ -739,15 +793,15 @@ class Parser(object):
 
                         # TODO: Patch indices that are not set in the namelist
                         if (p_idx < len(patch_values)
-                                and check_for_value(lookahead)
+                                and check_for_value(lookahead,
+                                                    self.comment_tokens)
                                 and self.token != ','):
-                            p_val = patch_values[p_idx]
                             p_repr = patch_nml._f90repr(patch_values[p_idx])
+                            original_complex = self.token == '('
                             p_idx += 1
                             self._update_tokens(override=p_repr)
-                            if isinstance(p_val, complex):
-                                # Skip over the complex content
-                                # NOTE: Assumes input and patch are complex
+                            if original_complex:
+                                # Suppress the original complex-value tokens.
                                 self._update_tokens(write_token=False)
                                 self._update_tokens(write_token=False)
                                 self._update_tokens(write_token=False)
@@ -758,6 +812,13 @@ class Parser(object):
                             self._update_tokens(patch_skip=skip)
                     else:
                         self._update_tokens()
+
+            if (single_idx_v_idx is not None and not repeated
+                    and len(v_values) == 1 and v_values[0] is not None):
+                simple_index = single_idx_v_idx.start[0]
+
+        if collect_indices is not None:
+            collect_indices.setdefault(v_name.lower(), []).append(simple_index)
 
         if patch_values:
             v_values = patch_values
@@ -1204,19 +1265,24 @@ def _is_single_element_bound(v_idx_bounds):
     return start is not None and end is not None and end - start == 1
 
 
-def check_for_value(tokens):
-    """Return True if the next token is a value to be assigned."""
-    ntoks = 0
-    for tok in tokens:
-        if tok.isspace() or tok == ',':
+def has_indexed_name(tokens, names, comment_tokens):
+    """Check whether a patch name might be followed by an array index."""
+    matching_name = False
+    for token in tokens:
+        if token[0] in comment_tokens or token.isspace():
             continue
-        elif tok in ('=', '/', '$', '&'):
-            break
-        else:
-            ntoks += 1
+        if matching_name and token == '(':
+            return True
+        matching_name = token.lower() in names
+    return False
 
-        # If ntoks reaches 2, then there must be at least one value.
-        if ntoks > 1:
-            break
 
-    return ntoks > 0
+def check_for_value(tokens, comment_tokens='!'):
+    """Return True if the next token is a value to be assigned."""
+    significant = (tok for tok in tokens
+                   if not tok.isspace() and tok[0] not in comment_tokens)
+    current = next(significant, None)
+    if current is None or current in ('=', '/', '$', '&', ','):
+        return False
+    following = next(significant, None)
+    return following not in ('=', '(', '%')

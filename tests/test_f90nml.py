@@ -1221,6 +1221,87 @@ class Test(unittest.TestCase):
         finally:
             os.remove('tmp.nml')
 
+    def test_patch_indexed_records(self):
+        for indices in ((1, 2, 3, 4), (4, 2, 3, 1), (-1, 0, 1, 2),
+                        (1, 2, 2, 3, 4)):
+            lower = min(indices)
+            values = [6, 7, 8, 9]
+            rows = ['  X({}) = 2  ! record {}\n'.format(index, line)
+                    for line, index in enumerate(indices)]
+            expected_rows = [
+                '  X({}) = {}  ! record {}\n'.format(
+                    index, values[index - lower], line)
+                for line, index in enumerate(indices)
+            ]
+            source = '&group\n' + ''.join(rows) + '  y = 5\n/\n'
+            expected = ('&group\n' + ''.join(expected_rows)
+                        + '  y = 10\n/\n')
+            output = StringIO()
+            actual = f90nml.patch(StringIO(source),
+                                  {'group': {'x': values, 'y': 10}}, output)
+            self.assertEqual(output.getvalue(), expected)
+            reread = f90nml.reads(output.getvalue())
+            self.assertEqual(actual.todict(), reread.todict())
+            self.assertEqual(reread['group']['x'], values)
+
+    def test_patch_indexed_string_records(self):
+        source = "&group\n  x(2) = 'old' ! alpha\n  x(1) = 'old' ! beta\n/\n"
+        expected = "&group\n  x(2) = 'y' ! alpha\n  x(1) = 'x!p' ! beta\n/\n"
+        output = StringIO()
+        actual = f90nml.patch(StringIO(source),
+                              {'group': {'x': ['x!p', 'y']}}, output)
+        self.assertEqual(output.getvalue(), expected)
+        self.assertEqual(actual.todict(), f90nml.reads(expected).todict())
+
+    def test_patch_indexed_complex_records(self):
+        source = '&group\n  x(1) = (1,2) ! alpha\n  x(2) = 3 ! beta\n/\n'
+        expected = ('&group\n  x(1) = 6 ! alpha\n'
+                    '  x(2) = (7.0, 8.0) ! beta\n/\n')
+        output = StringIO()
+        actual = f90nml.patch(StringIO(source),
+                              {'group': {'x': [6, complex(7, 8)]}}, output)
+        self.assertEqual(output.getvalue(), expected)
+        self.assertEqual(actual.todict(), f90nml.reads(expected).todict())
+
+    def test_patch_mixed_array_record_styles(self):
+        source = ('&indexed\n  x(2) = 2\n  x(1) = 1\n/\n'
+                  '&whole\n  x = 3, 4\n/\n'
+                  '&section\n  x(2:3) = 5, 6\n/\n')
+        expected = ('&indexed\n  x(2) = 8\n  x(1) = 7\n/\n'
+                    '&whole\n  x = 9, 10\n/\n'
+                    '&section\n  x(2:3) = 11, 12\n/\n')
+        values = {'indexed': {'x': [7, 8]}, 'whole': {'x': [9, 10]},
+                  'section': {'x': [11, 12]}}
+        output = StringIO()
+        actual = f90nml.patch(StringIO(source), values, output)
+        self.assertEqual(output.getvalue(), expected)
+        self.assertEqual(actual.todict(), f90nml.reads(expected).todict())
+
+    def test_patch_longer_array_preserves_indexed_record_names(self):
+        source = '&group\n  x(1) = 1\n  x(2) = 2\n  y = 5\n/\n'
+        output = StringIO()
+        f90nml.patch(StringIO(source),
+                     {'group': {'x': [6, 7, 8], 'y': 10}}, output)
+        # Growth is unsupported, but must not overwrite a later assignment.
+        text = output.getvalue()
+        self.assertIn('  x(1) =', text)
+        self.assertIn('  x(2) =', text)
+        self.assertEqual(f90nml.reads(text)['group']['y'], 10)
+
+    def test_patch_indexed_records_preserves_other_null_assignments(self):
+        source = ('&group\n  x(1) = 1\n  x(2) = 2\n  x(2) = ,\n'
+                  '  y(1:2) = 3, 4\n  y(1:2) = , 5\n'
+                  '  z(1) = 6\n  z(2) = 7\n/\n')
+        expected = source.replace('z(1) = 6', 'z(1) = 8')
+        expected = expected.replace('z(2) = 7', 'z(2) = 9')
+        output = StringIO()
+        actual = f90nml.patch(StringIO(source), {'group': {'z': [8, 9]}},
+                              output)
+        self.assertEqual(output.getvalue(), expected)
+        self.assertEqual(actual.todict(), f90nml.reads(expected).todict())
+        self.assertEqual(actual['group']['x'], [1, 2])
+        self.assertEqual(actual['group']['y'], [3, 5])
+
     def test_repatch(self):
         f90nml.patch('repatch.nml', self.repatch_nml, 'tmp.nml')
         test_nml = f90nml.read('tmp.nml')
