@@ -1172,13 +1172,16 @@ class Namelist(OrderedDict):
 
     def _f90str(self, value):
         """Return a Fortran 90 representation of a string."""
-        # Replace Python quote escape sequence with Fortran
-        result = repr(str(value)).replace("\\'", "''").replace('\\"', '""')
+        if not isinstance(value, basestring):
+            value = str(value)
 
-        # Un-escape the Python backslash escape sequence
-        result = result.replace('\\\\', '\\')
+        if '\n' in value or '\r' in value:
+            raise ValueError(
+                'Fortran namelist strings cannot contain line breaks.'
+            )
 
-        return result
+        quote = '"' if ("'" in value and '"' not in value) else "'"
+        return quote + value.replace(quote, quote * 2) + quote
 
 
 class Cogroup(list):
