@@ -869,6 +869,156 @@ class Test(unittest.TestCase):
         self.assertIn("'A\nBCD'", output.getvalue())
         self.assertEqual(f90nml.reads(output.getvalue()), nml)
 
+    def test_string_special_chars(self):
+        nml = f90nml.reads("&g\n    note = 'a\tb'\n/\n")
+        self.assertEqual(nml['g']['note'], 'a\tb')
+        self.assertEqual(len(nml['g']['note']), 3)
+        serialized = str(nml)
+        self.assertIn("'a\tb'", serialized)
+        self.assertNotIn('\\t', serialized)
+        roundtrip = f90nml.reads(serialized)
+        self.assertEqual(roundtrip, nml)
+        self.assertEqual(len(roundtrip['g']['note']), 3)
+
+        control_cases = [
+            ('\t', ('\\t',)),
+            ('\ta\t', ('\\t',)),
+            ("a\t'b'", ('\\t',)),
+            ('a\t"b"', ('\\t',)),
+            ('a\t\'b\'"c', ('\\t',)),
+            ('a\x00b', ('\\x00',)),
+            ('a\x07b', ('\\x07',)),
+            ('a\x08b', ('\\x08',)),
+            ('a\x0bb', ('\\x0b',)),
+            ('a\x0cb', ('\\x0c',)),
+        ]
+        for sample, forbidden in control_cases:
+            case_nml = f90nml.Namelist({'g': {'value': sample}})
+            case_text = str(case_nml)
+            for escape_seq in forbidden:
+                self.assertNotIn(escape_seq, case_text)
+            self.assertEqual(f90nml.reads(case_text), case_nml)
+
+        unicode_cases = [
+            (u'\u6771\u4eac\u3000\u5927\u962a', ('\\u3000', '\\xe3')),
+            (u'a\u00a0b', ('\\xa0', '\\xc2')),
+            (u'a\u200bb', ('\\u200b', '\\xe2')),
+        ]
+        for raw, forbidden in unicode_cases:
+            value = raw if sys.version_info[0] >= 3 else raw.encode('utf-8')
+            case_nml = f90nml.Namelist({'g': {'value': value}})
+            case_text = str(case_nml)
+            self.assertIn(value, case_text)
+            for escape_seq in forbidden:
+                self.assertNotIn(escape_seq, case_text)
+            self.assertEqual(f90nml.reads(case_text), case_nml)
+
+        empty_nml = f90nml.Namelist()
+        self.assertEqual(
+            empty_nml._f90str(u'\u6771\u4eac\u3000\u5927\u962a'),
+            u"'\u6771\u4eac\u3000\u5927\u962a'"
+        )
+        self.assertEqual(
+            empty_nml._f90str(u"a'b\u3000c"),
+            u'"a\'b\u3000c"'
+        )
+
+        class CustomStr(str):
+            pass
+
+        self.assertEqual(empty_nml._f90str(CustomStr('a\tb')), "'a\tb'")
+        self.assertEqual(empty_nml._f90str(123), "'123'")
+
+    def test_string_backslashes_and_quotes(self):
+        samples = [
+            '',
+            'C:\\Temp\\',
+            "a\\'b",
+            'a\\"b',
+            "a\\'b\"c",
+            r'a\tb',
+            r'a\nb',
+            'a\\\\b',
+        ]
+        for sample in samples:
+            nml = f90nml.Namelist({'g': {'value': sample}})
+            self.assertEqual(f90nml.reads(str(nml)), nml)
+
+        literal_escape = f90nml.Namelist({'g': {'value': r'a\tb'}})
+        actual_tab = f90nml.Namelist({'g': {'value': 'a\tb'}})
+        self.assertNotEqual(str(literal_escape), str(actual_tab))
+        rt_escape = f90nml.reads(str(literal_escape))
+        rt_tab = f90nml.reads(str(actual_tab))
+        self.assertEqual(rt_escape, literal_escape)
+        self.assertEqual(rt_tab, actual_tab)
+        self.assertEqual(len(rt_escape['g']['value']), 4)
+        self.assertEqual(len(rt_tab['g']['value']), 3)
+
+    def test_string_line_breaks_rejected(self):
+        for bad in ('\n', '\r', 'a\nb', 'a\rb', 'a\r\nb'):
+            nml = f90nml.Namelist({'g': {'value': bad}})
+            self.assertRaises(ValueError, str, nml)
+            self.assertRaises(ValueError, nml.write, StringIO())
+            self.assertRaises(
+                ValueError,
+                f90nml.patch,
+                StringIO("&g\n value = 'ok'\n/\n"),
+                {'g': {'value': bad}},
+                StringIO()
+            )
+
+    def test_string_special_chars_patch_and_collections(self):
+        raw_unicode = u'\u6771\u4eac\u3000\u5927\u962a'
+        uni_val = (
+            raw_unicode if sys.version_info[0] >= 3
+            else raw_unicode.encode('utf-8')
+        )
+        src = "&g\n    note = 'old'\n/\n"
+        patch = {
+            'g': {
+                'note': 'a\tb',
+                'added': uni_val,
+                'path': 'C:\\Temp\\',
+            }
+        }
+        output = StringIO()
+        f90nml.patch(StringIO(src), patch, output)
+        patched_text = output.getvalue()
+        self.assertIn("'a\tb'", patched_text)
+        self.assertIn(uni_val, patched_text)
+        self.assertIn("'C:\\Temp\\'", patched_text)
+        self.assertNotIn('\\t', patched_text)
+        self.assertEqual(f90nml.reads(patched_text), patch)
+
+        arr_nml = f90nml.Namelist({
+            'g': {
+                'items': ['a\tb', "c\t'd'", 'C:\\Temp\\'],
+                'rep': ['a\tb', 'a\tb'],
+            }
+        })
+        arr_nml.repeat_counter = True
+        arr_out = StringIO()
+        arr_nml.write(arr_out)
+        arr_text = arr_out.getvalue()
+        self.assertIn("2*'a\tb'", arr_text)
+        self.assertNotIn('\\t', arr_text)
+        self.assertEqual(f90nml.reads(arr_text), arr_nml)
+
+        split_nml = f90nml.Namelist({
+            'g': {
+                'tabbed': 'alpha\tbeta\tgamma\tdelta\tepsilon',
+                'spaced': uni_val + ' ' + uni_val + ' ' + uni_val,
+            }
+        })
+        split_nml.split_strings = True
+        split_nml.column_width = 24
+        split_out = StringIO()
+        split_nml.write(split_out)
+        split_text = split_out.getvalue()
+        self.assertNotIn('\\t', split_text)
+        self.assertNotIn('\\u3000', split_text)
+        self.assertEqual(f90nml.reads(split_text), split_nml)
+
     def test_dtype(self):
         test_nml = f90nml.read('dtype.nml')
         self.assertEqual(self.dtype_nml, test_nml)
